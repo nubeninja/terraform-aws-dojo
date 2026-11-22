@@ -6,6 +6,11 @@
 #
 # Prerequisite: trusted access for cloudtrail.amazonaws.com is enabled in the
 # organization (aws_service_access_principals on the root module).
+#
+# Cost note: if the organization already has an organization trail, a second
+# one (create_trail = true) delivers a second copy of management events, which
+# CloudTrail charges for. Set create_trail = false, or remove the old trail
+# once this one delivers.
 
 data "aws_caller_identity" "log_archive" {}
 data "aws_partition" "current" {}
@@ -83,6 +88,27 @@ data "aws_iam_policy_document" "kms" {
     principals {
       type        = "Service"
       identifiers = ["cloudtrail.amazonaws.com"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.enable_config_delivery ? [1] : []
+
+    content {
+      sid       = "AllowConfigDelivery"
+      actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
+      resources = ["*"]
+
+      principals {
+        type        = "Service"
+        identifiers = ["config.amazonaws.com"]
+      }
+
+      condition {
+        test     = "StringEquals"
+        variable = "aws:SourceOrgID"
+        values   = [local.org_id]
+      }
     }
   }
 
@@ -301,6 +327,57 @@ data "aws_iam_policy_document" "bucket" {
       test     = "StringEquals"
       variable = "aws:SourceArn"
       values   = [local.trail_arn]
+    }
+  }
+
+  # AWS Config delivery from every account in the organization. Config writes
+  # as the config.amazonaws.com service principal when the bucket is in
+  # another account.
+  dynamic "statement" {
+    for_each = var.enable_config_delivery ? [1] : []
+
+    content {
+      sid       = "AWSConfigBucketCheck"
+      actions   = ["s3:GetBucketAcl", "s3:ListBucket"]
+      resources = [local.bucket_arn]
+
+      principals {
+        type        = "Service"
+        identifiers = ["config.amazonaws.com"]
+      }
+
+      condition {
+        test     = "StringEquals"
+        variable = "aws:SourceOrgID"
+        values   = [local.org_id]
+      }
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.enable_config_delivery ? [1] : []
+
+    content {
+      sid       = "AWSConfigBucketDelivery"
+      actions   = ["s3:PutObject"]
+      resources = ["${local.bucket_arn}/AWSLogs/*/Config/*"]
+
+      principals {
+        type        = "Service"
+        identifiers = ["config.amazonaws.com"]
+      }
+
+      condition {
+        test     = "StringEquals"
+        variable = "s3:x-amz-acl"
+        values   = ["bucket-owner-full-control"]
+      }
+
+      condition {
+        test     = "StringEquals"
+        variable = "aws:SourceOrgID"
+        values   = [local.org_id]
+      }
     }
   }
 

@@ -123,3 +123,48 @@ run "rejects_unknown_lock_mode" {
 
   expect_failures = [var.object_lock_mode]
 }
+
+run "config_delivery" {
+  command = plan
+
+  module {
+    source = "./modules/logging"
+  }
+
+  providers = {
+    aws            = aws
+    aws.management = aws.management
+  }
+
+  variables {
+    enable_config_delivery = true
+  }
+
+  assert {
+    condition     = length([for st in data.aws_iam_policy_document.bucket.statement : st if st.sid == "AWSConfigBucketDelivery"]) == 1
+    error_message = "enable_config_delivery should let AWS Config write to the bucket."
+  }
+
+  assert {
+    condition     = length([for st in data.aws_iam_policy_document.kms.statement : st if st.sid == "AllowConfigDelivery"]) == 1
+    error_message = "enable_config_delivery should let AWS Config use the CMK."
+  }
+}
+
+run "no_config_delivery_by_default" {
+  command = plan
+
+  module {
+    source = "./modules/logging"
+  }
+
+  providers = {
+    aws            = aws
+    aws.management = aws.management
+  }
+
+  assert {
+    condition     = length([for st in data.aws_iam_policy_document.bucket.statement : st if st.sid == "AWSConfigBucketDelivery"]) == 0
+    error_message = "AWS Config delivery should be off unless enabled."
+  }
+}

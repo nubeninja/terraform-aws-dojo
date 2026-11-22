@@ -16,9 +16,14 @@ variable "feature_set" {
 }
 
 variable "aws_service_access_principals" {
-  description = "AWS service principals to enable trusted access for (for example cloudtrail.amazonaws.com). Only used when create_organization is true."
+  description = "AWS service principals to enable trusted access for (for example cloudtrail.amazonaws.com). Set on the organization resource when create_organization is true, and enabled one by one on the existing organization when it is false. Principals enabled outside this list are left alone."
   type        = list(string)
   default     = []
+
+  validation {
+    condition     = alltrue([for p in var.aws_service_access_principals : can(regex("^[a-z0-9.-]+\\.amazonaws\\.com$", p))])
+    error_message = "Each service principal must look like <service>.amazonaws.com."
+  }
 }
 
 variable "enabled_policy_types" {

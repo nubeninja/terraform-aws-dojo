@@ -28,6 +28,11 @@ output "account_ids" {
   value       = module.organization.account_ids
 }
 
+output "service_access_principals" {
+  description = "Service principals the module enables trusted access for in the organization."
+  value       = module.organization.service_access_principals
+}
+
 output "guardrail_policy_ids" {
   description = "Map of SCP group (core, hardening, region) to SCP ID."
   value       = try(module.guardrails[0].policy_ids, {})

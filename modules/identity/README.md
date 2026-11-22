@@ -10,11 +10,15 @@ module "identity" {
     ReadOnly = { managed_policy_arns = ["arn:aws:iam::aws:policy/ReadOnlyAccess"] }
   }
   groups = { auditors = {} }
-  account_assignments = [
-    { permission_set = "ReadOnly", group = "auditors", account_id = "123456789012" },
-  ]
+  # Keys are static labels. account_id may be computed, for example
+  # module.dojo.account_ids["security"] in the same run.
+  account_assignments = {
+    auditors-readonly = { permission_set = "ReadOnly", group = "auditors", account_id = "123456789012" }
+  }
 }
 ```
+
+Identity Center has one home region per organization. Run the module with a provider in that region, or set `identity_center_region`. In any other region the module stops with "No IAM Identity Center instance found in this region".
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
@@ -22,13 +26,13 @@ module "identity" {
 | Name | Version |
 |------|---------|
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.5.0 |
-| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 5.0 |
+| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 6.39 |
 
 ## Providers
 
 | Name | Version |
 |------|---------|
-| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 5.0 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 6.39 |
 
 
 
@@ -46,8 +50,9 @@ module "identity" {
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
-| <a name="input_account_assignments"></a> [account\_assignments](#input\_account\_assignments) | Grants of a permission set to a group in an account. group is a key of groups or the display name of an existing group (for example one synced by SCIM). | ```list(object({ permission_set = string group = string account_id = string }))``` | `[]` | no |
+| <a name="input_account_assignments"></a> [account\_assignments](#input\_account\_assignments) | Grants of a permission set to a group in an account, keyed by a static label you choose (for example "security-admins"). The key must be known at plan time; account\_id may be computed, for example module.dojo.account\_ids["security"] in the same run. group is a key of groups or the display name of an existing group (for example one synced by SCIM). | ```map(object({ permission_set = string group = string account_id = string }))``` | `{}` | no |
 | <a name="input_groups"></a> [groups](#input\_groups) | Identity Store groups to create, keyed by display name. Leave empty when groups come from an external identity provider through SCIM. | ```map(object({ description = optional(string) }))``` | `{}` | no |
+| <a name="input_identity_center_region"></a> [identity\_center\_region](#input\_identity\_center\_region) | Region where IAM Identity Center is enabled. null uses the provider's region. Identity Center has a single home region per organization; resources looked up or created in any other region fail. | `string` | `null` | no |
 | <a name="input_permission_sets"></a> [permission\_sets](#input\_permission\_sets) | IAM Identity Center permission sets keyed by name. managed\_policy\_arns are AWS or customer managed policy ARNs; inline\_policy is a JSON policy document. | ```map(object({ description = optional(string) session_duration = optional(string, "PT4H") relay_state = optional(string) managed_policy_arns = optional(list(string), []) inline_policy = optional(string) tags = optional(map(string), {}) }))``` | `{}` | no |
 | <a name="input_tags"></a> [tags](#input\_tags) | Tags applied to every taggable resource. | `map(string)` | `{}` | no |
 

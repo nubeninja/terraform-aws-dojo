@@ -59,9 +59,9 @@ A landing zone spans several accounts, so each part is its own submodule that yo
 
 | Submodule | Providers | Builds |
 | --- | --- | --- |
-| [`modules/logging`](modules/logging) (AWS provider >= 6.0) | `aws` = log archive, `aws.management` | S3 log archive with Object Lock (GOVERNANCE, 365 days by default), KMS CMK with rotation, TLS-only bucket policy, organization multi-region CloudTrail with log file validation |
-| [`modules/security`](modules/security) (AWS provider >= 6.0) | `aws` = security (audit), `aws.management` | GuardDuty, Security Hub (FSBP and CIS v3.0), Inspector and an organization Access Analyzer, delegated to the security account and auto-enabled for all members. Regional: call per region. |
-| [`modules/identity`](modules/identity) | `aws` = management (or delegated admin) | IAM Identity Center permission sets, groups (or SCIM groups looked up by name) and account assignments |
+| [`modules/logging`](modules/logging) | `aws` = log archive, `aws.management` | S3 log archive with Object Lock (GOVERNANCE, 365 days by default), KMS CMK with rotation, TLS-only bucket policy, organization multi-region CloudTrail with log file validation, optional AWS Config delivery |
+| [`modules/security`](modules/security) | `aws` = security (audit), `aws.management` | GuardDuty and Security Hub (FSBP and CIS v3.0) in every region in `regions`, Inspector and an organization Access Analyzer in the home region, optional AWS Config for the whole organization (`enable_config`). Delegated to the security account and auto-enabled for all members. |
+| [`modules/identity`](modules/identity) | `aws` = management (or delegated admin), in the Identity Center region | IAM Identity Center permission sets, groups (or SCIM groups looked up by name) and account assignments |
 | [`modules/account-baseline`](modules/account-baseline) | `aws` = the member account | Account S3 Block Public Access, EBS default encryption, EBS snapshot and AMI public sharing blocks, IMDSv2 account default, CIS password policy |
 
 ```hcl
@@ -76,9 +76,14 @@ module "security" {
 }
 ```
 
-See [`examples/complete`](examples/complete) for all five pieces wired together.
+See [`examples/complete`](examples/complete) for all five pieces wired together, in two stages (create the accounts, then build the landing zone in them).
 
-**Before you apply v0.2**, enable trusted access in the organization for `cloudtrail.amazonaws.com`, `guardduty.amazonaws.com`, `securityhub.amazonaws.com`, `inspector2.amazonaws.com`, `access-analyzer.amazonaws.com` and `sso.amazonaws.com` (`aws_service_access_principals` when the module creates the organization), and enable IAM Identity Center once in the console.
+Every module requires AWS provider 6.39 or later (`aws_organizations_aws_service_access` and the per-resource `region` argument).
+
+**Before you apply v0.2:**
+- Trusted access. The root module enables it for every service the submodules use (`aws_service_access_principals`), whether it creates the organization or adopts an existing one. Set `aws_service_access_principals = []` to manage it yourself.
+- Enable IAM Identity Center once in the console, and run `identity` in its region (`identity_center_region`).
+- If the organization already has an organization trail, a second one from `logging` is billed as an additional copy of management events. See [`modules/logging`](modules/logging).
 
 ## Scope
 
@@ -89,12 +94,12 @@ See [`examples/complete`](examples/complete) for all five pieces wired together.
 ## Limitations to know
 
 - SCPs **never apply to the management account**. Keep it empty of workloads.
-- The SCP policy type must be enabled on the root. With `create_organization = false` the module does not enable it for you.
+- The SCP policy type must be enabled on the root. With `create_organization = false` the module does not enable it for you. It does enable trusted access (`aws_service_access_principals`).
 - A target can hold at most five SCPs (the default `FullAWSAccess` counts as one).
 - `close_on_deletion` defaults to `false`: destroying an account resource removes it from state and the organization flow, it does not close the AWS account.
 - Two OU levels are supported.
 - The log archive bucket uses Object Lock. Objects cannot be removed before their retention ends (COMPLIANCE mode: by nobody, including root), and the bucket cannot be deleted while it holds locked objects. Start with GOVERNANCE.
-- `security` and the regional parts of `account-baseline` apply to the provider's region only. Call them once per region you use.
+- `security` covers GuardDuty, Security Hub and Config in every region in `regions`; Inspector and Access Analyzer stay in the home region. The regional parts of `account-baseline` apply to the provider's region only: call it once per region you use.
 
 ## Compliance mapping
 
@@ -134,7 +139,7 @@ Try it against a test organization with [`examples/minimal`](examples/minimal). 
 | Name | Version |
 |------|---------|
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.5.0 |
-| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 5.0 |
+| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 6.39 |
 
 
 
@@ -152,7 +157,7 @@ Try it against a test organization with [`examples/minimal`](examples/minimal). 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
 | <a name="input_accounts"></a> [accounts](#input\_accounts) | Member accounts to create, keyed by a stable identifier. ou is the key of an entry in organizational\_units; null places the account under the root. | ```map(object({ name = string email = string ou = optional(string) role_name = optional(string, "OrganizationAccountAccessRole") iam_user_access_to_billing = optional(string, "DENY") close_on_deletion = optional(bool, false) tags = optional(map(string), {}) }))``` | `{}` | no |
-| <a name="input_aws_service_access_principals"></a> [aws\_service\_access\_principals](#input\_aws\_service\_access\_principals) | AWS service principals to enable trusted access for. Only used when create\_organization is true. | `list(string)` | `[]` | no |
+| <a name="input_aws_service_access_principals"></a> [aws\_service\_access\_principals](#input\_aws\_service\_access\_principals) | AWS service principals to enable trusted access for. Applied both when the module creates the organization and when it adopts an existing one. The default covers every service the landing zone submodules use (CloudTrail, Config, CloudFormation StackSets, GuardDuty, Security Hub, Inspector, Access Analyzer, IAM Identity Center). Set [] to manage trusted access outside this module. | `list(string)` | ```[ "access-analyzer.amazonaws.com", "cloudtrail.amazonaws.com", "config.amazonaws.com", "guardduty.amazonaws.com", "inspector2.amazonaws.com", "member.org.stacksets.cloudformation.amazonaws.com", "securityhub.amazonaws.com", "sso.amazonaws.com" ]``` | no |
 | <a name="input_create_organization"></a> [create\_organization](#input\_create\_organization) | Create the AWS Organization. Leave false to adopt an existing organization (the default). When false, the SCP policy type must already be enabled on the organization root. | `bool` | `false` | no |
 | <a name="input_enabled_policy_types"></a> [enabled\_policy\_types](#input\_enabled\_policy\_types) | Organization policy types to enable on the root. Only used when create\_organization is true. | `list(string)` | ```[ "SERVICE_CONTROL_POLICY" ]``` | no |
 | <a name="input_feature_set"></a> [feature\_set](#input\_feature\_set) | Organization feature set. Only used when create\_organization is true. SCPs require ALL. | `string` | `"ALL"` | no |
@@ -173,6 +178,7 @@ Try it against a test organization with [`examples/minimal`](examples/minimal). 
 | <a name="output_organization_id"></a> [organization\_id](#output\_organization\_id) | ID of the AWS Organization. |
 | <a name="output_organizational_unit_ids"></a> [organizational\_unit\_ids](#output\_organizational\_unit\_ids) | Map of OU key to OU ID. |
 | <a name="output_root_id"></a> [root\_id](#output\_root\_id) | ID of the organization root. |
+| <a name="output_service_access_principals"></a> [service\_access\_principals](#output\_service\_access\_principals) | Service principals the module enables trusted access for in the organization. |
 <!-- END_TF_DOCS -->
 
 ## License

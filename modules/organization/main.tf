@@ -10,6 +10,15 @@ data "aws_organizations_organization" "this" {
   count = var.create_organization ? 0 : 1
 }
 
+# Trusted access for an adopted organization. When the module creates the
+# organization, aws_service_access_principals is set on the organization
+# resource instead, so the two never manage the same principal.
+resource "aws_organizations_aws_service_access" "this" {
+  for_each = var.create_organization ? toset([]) : toset(var.aws_service_access_principals)
+
+  service_principal = each.value
+}
+
 locals {
   root_id               = var.create_organization ? aws_organizations_organization.this[0].roots[0].id : data.aws_organizations_organization.this[0].roots[0].id
   organization_id       = var.create_organization ? aws_organizations_organization.this[0].id : data.aws_organizations_organization.this[0].id

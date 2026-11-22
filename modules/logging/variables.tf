@@ -67,8 +67,14 @@ variable "access_log_bucket" {
   default     = null
 }
 
+variable "enable_config_delivery" {
+  description = "Let AWS Config in every account of the organization deliver to the log archive bucket (prefix AWSLogs/<account>/Config/) and use the CMK. Turn on together with enable_config in the security module."
+  type        = bool
+  default     = false
+}
+
 variable "create_trail" {
-  description = "Create the organization CloudTrail in the management account. Set false to only build the log archive."
+  description = "Create the organization CloudTrail in the management account. Set false to only build the log archive. If the organization already has an organization trail, a second one is billed as an additional copy of management events: set false, or remove the old trail after this one delivers."
   type        = bool
   default     = true
 }
