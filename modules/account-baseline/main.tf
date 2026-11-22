@@ -46,13 +46,14 @@ resource "aws_ec2_instance_metadata_defaults" "this" {
 }
 
 resource "aws_iam_account_password_policy" "this" {
+  # checkov:skip=CKV_AWS_9:max_password_age comes from var.password_policy (default 90) and validation caps it at 90 days; checkov cannot resolve optional() object defaults.
   count = var.password_policy.enabled ? 1 : 0
 
   minimum_password_length        = var.password_policy.minimum_password_length
-  require_lowercase_characters   = var.password_policy.require_lowercase_characters
-  require_uppercase_characters   = var.password_policy.require_uppercase_characters
-  require_numbers                = var.password_policy.require_numbers
-  require_symbols                = var.password_policy.require_symbols
+  require_lowercase_characters   = true
+  require_uppercase_characters   = true
+  require_numbers                = true
+  require_symbols                = true
   allow_users_to_change_password = var.password_policy.allow_users_to_change_password
   max_password_age               = var.password_policy.max_password_age
   password_reuse_prevention      = var.password_policy.password_reuse_prevention

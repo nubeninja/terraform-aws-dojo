@@ -35,14 +35,10 @@ variable "require_imdsv2_by_default" {
 }
 
 variable "password_policy" {
-  description = "IAM password policy. Matters only where IAM users exist; set enabled = false to leave the account default."
+  description = "IAM password policy. Matters only where IAM users exist; set enabled = false to leave the account default. Upper, lower, number and symbol characters are always required."
   type = object({
     enabled                        = optional(bool, true)
     minimum_password_length        = optional(number, 14)
-    require_lowercase_characters   = optional(bool, true)
-    require_uppercase_characters   = optional(bool, true)
-    require_numbers                = optional(bool, true)
-    require_symbols                = optional(bool, true)
     allow_users_to_change_password = optional(bool, true)
     max_password_age               = optional(number, 90)
     password_reuse_prevention      = optional(number, 24)
@@ -52,6 +48,11 @@ variable "password_policy" {
   validation {
     condition     = var.password_policy.minimum_password_length >= 14
     error_message = "minimum_password_length must be at least 14 (CIS recommendation)."
+  }
+
+  validation {
+    condition     = var.password_policy.max_password_age >= 1 && var.password_policy.max_password_age <= 90
+    error_message = "max_password_age must be between 1 and 90 days."
   }
 }
 

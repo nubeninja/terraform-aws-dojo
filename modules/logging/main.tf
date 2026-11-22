@@ -21,7 +21,7 @@ data "aws_organizations_organization" "this" {
 
 locals {
   partition      = data.aws_partition.current.partition
-  region         = data.aws_region.current.name
+  region         = data.aws_region.current.id
   log_account_id = data.aws_caller_identity.log_archive.account_id
   mgmt_id        = data.aws_caller_identity.management.account_id
   org_id         = data.aws_organizations_organization.this.id
@@ -36,6 +36,11 @@ locals {
 # ---------------------------------------------------------------------------
 
 data "aws_iam_policy_document" "kms" {
+  # A KMS key policy's Resource "*" means "this key" only, and kms:* for the
+  # owning account root is the AWS default key policy that delegates to IAM.
+  # checkov:skip=CKV_AWS_109:Key policy: "*" is scoped to this key; the account root statement is the AWS default.
+  # checkov:skip=CKV_AWS_111:Key policy: "*" is scoped to this key; CloudTrail use is constrained by aws:SourceArn and encryption context.
+  # checkov:skip=CKV_AWS_356:Key policy: Resource "*" always refers to the key the policy is attached to.
   statement {
     sid       = "EnableLogArchiveAccountAdministration"
     actions   = ["kms:*"]
@@ -121,6 +126,8 @@ resource "aws_kms_alias" "this" {
 # ---------------------------------------------------------------------------
 
 resource "aws_s3_bucket" "this" {
+  # checkov:skip=CKV_AWS_144:Cross-region replication of an Object Lock archive is a cost and residency decision; planned as an opt-in.
+  # checkov:skip=CKV2_AWS_62:Event notifications are not needed for an append-only log archive.
   bucket              = local.bucket_name
   object_lock_enabled = true
   tags                = var.tags
@@ -325,6 +332,8 @@ resource "aws_s3_bucket_policy" "this" {
 # ---------------------------------------------------------------------------
 
 resource "aws_cloudtrail" "this" {
+  # checkov:skip=CKV_AWS_252:SNS delivery notifications are optional and planned as an opt-in.
+  # checkov:skip=CKV2_AWS_10:CloudWatch Logs delivery for an organization trail is a cost decision; planned as an opt-in.
   count    = var.create_trail ? 1 : 0
   provider = aws.management
 
