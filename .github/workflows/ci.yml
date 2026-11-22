@@ -18,9 +18,12 @@ jobs:
           terraform_version: "~> 1.9"
       - name: fmt
         run: terraform fmt -check -recursive
-      - name: validate (root, submodules, example)
+      # logging and security take two provider configurations
+      # (configuration_aliases), so they are validated through
+      # examples/complete and covered by terraform test.
+      - name: validate (root, submodules, examples)
         run: |
-          for d in . modules/organization modules/guardrails examples/minimal; do
+          for d in . modules/organization modules/guardrails modules/identity modules/account-baseline examples/minimal examples/complete; do
             (cd "$d" && terraform init -backend=false -input=false && terraform validate)
           done
       - name: test
