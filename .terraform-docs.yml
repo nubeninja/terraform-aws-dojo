@@ -1,0 +1,54 @@
+# terraform-docs configuration, shared by the root module, every submodule and
+# every example. Run `terraform-docs --config .terraform-docs.yml <dir>`
+# (pre-commit and CI do this for every directory that has a main.tf).
+# Only the block between the BEGIN_TF_DOCS and END_TF_DOCS markers in each
+# README.md is generated; everything around it is hand-written.
+formatter: "markdown table"
+
+output:
+  file: README.md
+  mode: inject
+  template: |-
+    <!-- BEGIN_TF_DOCS -->
+    {{ .Content }}
+    <!-- END_TF_DOCS -->
+
+content: |-
+  {{ .Requirements }}
+
+  {{ .Providers }}
+
+  {{ .Modules }}
+
+  {{ .Resources }}
+
+  {{ .Inputs }}
+
+  {{ .Outputs }}
+
+sections:
+  show:
+    - requirements
+    - providers
+    - modules
+    - resources
+    - inputs
+    - outputs
+
+settings:
+  anchor: true
+  color: false
+  default: true
+  description: true
+  escape: true
+  hide-empty: true
+  html: false
+  indent: 2
+  lockfile: false
+  required: true
+  sensitive: true
+  type: true
+
+sort:
+  enabled: true
+  by: required
