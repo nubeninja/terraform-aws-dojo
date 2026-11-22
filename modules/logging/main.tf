@@ -21,7 +21,7 @@ data "aws_organizations_organization" "this" {
 
 locals {
   partition      = data.aws_partition.current.partition
-  region         = data.aws_region.current.id
+  region         = data.aws_region.current.region
   log_account_id = data.aws_caller_identity.log_archive.account_id
   mgmt_id        = data.aws_caller_identity.management.account_id
   org_id         = data.aws_organizations_organization.this.id

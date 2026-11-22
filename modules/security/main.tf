@@ -18,7 +18,7 @@ data "aws_region" "current" {}
 locals {
   security_account_id = data.aws_caller_identity.security.account_id
   partition           = data.aws_partition.current.partition
-  region              = data.aws_region.current.id
+  region              = data.aws_region.current.region
 }
 
 # ---------------------------------------------------------------------------

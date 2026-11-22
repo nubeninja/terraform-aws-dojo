@@ -7,7 +7,7 @@ mock_provider "aws" {
     defaults = { partition = "aws" }
   }
   mock_data "aws_region" {
-    defaults = { id = "eu-west-1", name = "eu-west-1" }
+    defaults = { region = "eu-west-1" }
   }
 }
 
