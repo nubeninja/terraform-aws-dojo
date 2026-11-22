@@ -1,5 +1,13 @@
 # Requires Terraform >= 1.7 (mock_provider). Run with: terraform test
-mock_provider "aws" {}
+mock_provider "aws" {
+  # The mocked data source would otherwise return a random string, which the
+  # aws_organizations_policy content validation rejects as invalid JSON.
+  mock_data "aws_iam_policy_document" {
+    defaults = {
+      json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
+    }
+  }
+}
 
 run "defaults_create_core_and_hardening" {
   command = plan
@@ -49,9 +57,9 @@ run "opt_out_removes_group" {
   }
 
   variables {
-    targets                             = { root = "r-abcd" }
-    require_imdsv2                      = false
-    deny_iam_users                      = false
+    targets        = { root = "r-abcd" }
+    require_imdsv2 = false
+    deny_iam_users = false
   }
 
   assert {

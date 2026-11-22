@@ -39,7 +39,8 @@ variable "organizational_units" {
     condition = alltrue([
       for k, v in var.organizational_units :
       v.parent == null ? true : (
-        contains(keys(var.organizational_units), v.parent) && var.organizational_units[v.parent].parent == null
+        # HCL does not short-circuit &&, so look the parent up with try().
+        try(var.organizational_units[v.parent].parent == null, false)
       )
     ])
     error_message = "Each OU parent must be the key of an existing top-level OU (an OU whose own parent is null). Only two levels are supported."

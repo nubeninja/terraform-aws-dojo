@@ -12,28 +12,53 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~> 1.9"
       - name: fmt
         run: terraform fmt -check -recursive
-      - name: validate (root, submodules, example)
+      # -no-tests: test files are run by `terraform test` below; validate
+      # cannot resolve the aliased providers the logging/security tests pass.
+      # logging and security take two provider configurations
+      # (configuration_aliases), so they are validated through
+      # examples/complete and covered by terraform test.
+      - name: validate (root, submodules, examples)
         run: |
-          for d in . modules/organization modules/guardrails examples/minimal; do
-            (cd "$d" && terraform init -backend=false -input=false && terraform validate)
+          for d in . modules/organization modules/guardrails modules/identity modules/account-baseline examples/minimal examples/complete; do
+            (cd "$d" && terraform init -backend=false -input=false && terraform validate -no-tests)
           done
       - name: test
         run: terraform test
-      - uses: terraform-linters/setup-tflint@v4
+      - uses: terraform-linters/setup-tflint@v6
       - name: tflint
         run: |
           tflint --init
           tflint --recursive
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: install terraform-docs
+        env:
+          TERRAFORM_DOCS_VERSION: v0.20.0
+        run: |
+          base="https://github.com/terraform-docs/terraform-docs/releases/download/${TERRAFORM_DOCS_VERSION}"
+          archive="terraform-docs-${TERRAFORM_DOCS_VERSION}-linux-amd64.tar.gz"
+          curl -sSfLO "${base}/${archive}"
+          curl -sSfL "${base}/terraform-docs-${TERRAFORM_DOCS_VERSION}.sha256sum" | grep " ${archive}\$" | sha256sum -c -
+          tar -xzf "${archive}" terraform-docs
+          sudo mv terraform-docs /usr/local/bin/
+      - name: generate docs and fail on drift
+        run: |
+          for d in $(find . -name main.tf -not -path '*/.terraform/*' -exec dirname {} \;); do
+            terraform-docs --config .terraform-docs.yml "$d"
+          done
+          git diff --exit-code || { echo "::error::Generated docs are out of date. Run terraform-docs (see README, Documentation) and commit."; exit 1; }
   security:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: bridgecrewio/checkov-action@v12
         with:
           framework: terraform

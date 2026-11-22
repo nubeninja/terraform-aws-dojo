@@ -21,16 +21,16 @@ module "guardrails" {
   source = "./modules/guardrails"
   count  = var.guardrails.enabled ? 1 : 0
 
-  targets                           = local.guardrail_targets
-  name_prefix                       = var.guardrails.name_prefix
-  exempt_principal_arns             = var.guardrails.exempt_principal_arns
-  deny_leave_organization           = var.guardrails.deny_leave_organization
-  deny_root_user                    = var.guardrails.deny_root_user
-  deny_disable_security_services    = var.guardrails.deny_disable_security_services
+  targets                             = local.guardrail_targets
+  name_prefix                         = var.guardrails.name_prefix
+  exempt_principal_arns               = var.guardrails.exempt_principal_arns
+  deny_leave_organization             = var.guardrails.deny_leave_organization
+  deny_root_user                      = var.guardrails.deny_root_user
+  deny_disable_security_services      = var.guardrails.deny_disable_security_services
   deny_disable_s3_public_access_block = var.guardrails.deny_disable_s3_public_access_block
-  require_imdsv2                    = var.guardrails.require_imdsv2
-  deny_iam_users                    = var.guardrails.deny_iam_users
-  allowed_regions                   = var.guardrails.allowed_regions
-  region_restriction_exempt_actions = var.guardrails.region_restriction_exempt_actions
-  tags                              = var.tags
+  require_imdsv2                      = var.guardrails.require_imdsv2
+  deny_iam_users                      = var.guardrails.deny_iam_users
+  allowed_regions                     = var.guardrails.allowed_regions
+  region_restriction_exempt_actions   = var.guardrails.region_restriction_exempt_actions
+  tags                                = var.tags
 }
