@@ -32,3 +32,8 @@ output "account_arns" {
   description = "Map of account key to account ARN."
   value       = { for k, a in aws_organizations_account.this : k => a.arn }
 }
+
+output "service_access_principals" {
+  description = "Service principals this module enables trusted access for."
+  value       = sort(var.aws_service_access_principals)
+}

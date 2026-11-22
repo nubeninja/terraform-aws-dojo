@@ -26,7 +26,7 @@ Three promises the module must keep:
 - Use `optional()` with defaults. Use `nullable = false` where a null must fall back to the default.
 - `for_each` keys must be known at plan time. Pass static labels as keys, computed IDs as values.
 - Cross-variable checks go in resource `lifecycle.precondition`, not variable `validation` (needs Terraform 1.9).
-- Support Terraform >= 1.5 and OpenTofu. Provider `hashicorp/aws >= 5.0`.
+- Support Terraform >= 1.5 and OpenTofu. Provider `hashicorp/aws >= 6.39` (needed for `aws_organizations_aws_service_access` and the per-resource `region` argument).
 - Keep each SCP under 5120 characters and each target under 5 SCPs (FullAWSAccess counts).
 - SCPs never apply to the management account. Keep that in the docs.
 - Every new guardrail needs: a toggle, a test, a row in `docs/compliance-mapping.md`.

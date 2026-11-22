@@ -1,3 +1,10 @@
+variable "regions" {
+  description = "Regions for GuardDuty, Security Hub and AWS Config. [] means the provider's region only. When set, it must include the provider's region (the home region). Keep it inside the guardrails allowed_regions."
+  type        = list(string)
+  default     = []
+  nullable    = false
+}
+
 variable "enable_guardduty" {
   description = "Delegate GuardDuty to the security account and auto-enable it for every account in the organization."
   type        = bool
@@ -36,6 +43,12 @@ variable "enable_securityhub_in_management" {
   default     = true
 }
 
+variable "enable_securityhub_finding_aggregator" {
+  description = "Aggregate Security Hub findings from the other regions in regions into the home region."
+  type        = bool
+  default     = true
+}
+
 variable "enable_inspector" {
   description = "Delegate Amazon Inspector to the security account and auto-enable it for every account in the organization."
   type        = bool
@@ -63,6 +76,54 @@ variable "access_analyzer_name" {
   description = "Name of the organization analyzer."
   type        = string
   default     = "dojo-organization"
+}
+
+variable "enable_config" {
+  description = "Turn on AWS Config: recorders in member accounts (CloudFormation StackSet to config_target_ids) and in the management account, delivery to the log archive bucket, and an organization aggregator in the security account. Security Hub controls need Config to produce results. Costs money per recorded configuration item."
+  type        = bool
+  default     = false
+}
+
+variable "config_delivery_bucket_name" {
+  description = "Bucket that receives AWS Config snapshots and history, normally the logging module's bucket_name (with enable_config_delivery = true). Required when enable_config is true."
+  type        = string
+  default     = null
+}
+
+variable "config_kms_key_arn" {
+  description = "KMS key that encrypts AWS Config deliveries, normally the logging module's kms_key_arn. null uses the bucket's default encryption."
+  type        = string
+  default     = null
+}
+
+variable "config_target_ids" {
+  description = "Organization root ID or OU IDs whose member accounts get an AWS Config recorder through the StackSet, including accounts that join later. [] skips member accounts."
+  type        = list(string)
+  default     = []
+  nullable    = false
+}
+
+variable "config_include_management_account" {
+  description = "Create AWS Config recorders in the management account too (StackSets never deploy there)."
+  type        = bool
+  default     = true
+}
+
+variable "config_name" {
+  description = "Name of the AWS Config recorder, delivery channel and aggregator, and prefix of the IAM roles and StackSet."
+  type        = string
+  default     = "dojo"
+}
+
+variable "config_delivery_frequency" {
+  description = "How often AWS Config delivers configuration snapshots."
+  type        = string
+  default     = "TwentyFour_Hours"
+
+  validation {
+    condition     = contains(["One_Hour", "Three_Hours", "Six_Hours", "Twelve_Hours", "TwentyFour_Hours"], var.config_delivery_frequency)
+    error_message = "config_delivery_frequency must be One_Hour, Three_Hours, Six_Hours, Twelve_Hours or TwentyFour_Hours."
+  }
 }
 
 variable "tags" {

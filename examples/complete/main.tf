@@ -4,9 +4,27 @@ terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = ">= 5.60"
+      version = ">= 6.39"
     }
   }
+}
+
+# Two stages, one configuration:
+#
+#   Stage 1: leave log_archive_account_id and security_account_id null. Only
+#            the organization, OUs, accounts, trusted access and guardrails
+#            are planned. Create the log archive and security accounts here
+#            (var.accounts) or use existing ones.
+#   Stage 2: set log_archive_account_id and security_account_id (for example
+#            from `terraform output account_ids`) and apply again. The
+#            providers below can then assume a role in those accounts, and the
+#            logging, security, identity and baseline modules are planned.
+#
+# Provider configurations cannot depend on values that are only known after
+# apply, which is why the account IDs come in as variables in stage 2.
+
+locals {
+  stage_two = var.log_archive_account_id != null && var.security_account_id != null
 }
 
 # Credentials for the MANAGEMENT account. The other accounts are reached by
@@ -20,8 +38,12 @@ provider "aws" {
   alias  = "log_archive"
   region = var.region
 
-  assume_role {
-    role_arn = "arn:aws:iam::${var.log_archive_account_id}:role/OrganizationAccountAccessRole"
+  # No role to assume in stage 1; nothing uses this provider then.
+  dynamic "assume_role" {
+    for_each = var.log_archive_account_id == null ? [] : [var.log_archive_account_id]
+    content {
+      role_arn = "arn:aws:iam::${assume_role.value}:role/OrganizationAccountAccessRole"
+    }
   }
 }
 
@@ -29,16 +51,22 @@ provider "aws" {
   alias  = "security"
   region = var.region
 
-  assume_role {
-    role_arn = "arn:aws:iam::${var.security_account_id}:role/OrganizationAccountAccessRole"
+  dynamic "assume_role" {
+    for_each = var.security_account_id == null ? [] : [var.security_account_id]
+    content {
+      role_arn = "arn:aws:iam::${assume_role.value}:role/OrganizationAccountAccessRole"
+    }
   }
 }
 
-# 1. Organization, OUs and SCP guardrails (management account).
+# 1. Organization, OUs, accounts, trusted access and SCP guardrails
+#    (management account). Stage 1 and 2.
 module "dojo" {
   source    = "../../"
   providers = { aws = aws.management }
 
+  # Adopt the existing organization. Trusted access for the landing zone
+  # services is enabled on it (aws_service_access_principals default).
   create_organization = false
 
   organizational_units = {
@@ -46,6 +74,8 @@ module "dojo" {
     workloads = {}
     sandbox   = { parent = "workloads" }
   }
+
+  accounts = var.accounts
 
   guardrails = {
     allowed_regions       = var.allowed_regions
@@ -57,9 +87,10 @@ module "dojo" {
 }
 
 # 2. Immutable log archive (log archive account) and organization trail
-#    (management account).
+#    (management account). Stage 2.
 module "logging" {
   source = "../../modules/logging"
+  count  = local.stage_two ? 1 : 0
   providers = {
     aws            = aws.log_archive
     aws.management = aws.management
@@ -67,25 +98,47 @@ module "logging" {
 
   object_lock_mode           = "GOVERNANCE"
   object_lock_retention_days = 365
-  tags                       = var.tags
+  enable_config_delivery     = var.enable_config
+
+  # If the organization already has an organization trail, a second one is
+  # billed as an additional copy of management events. Set false to only
+  # build the archive.
+  create_trail = var.create_trail
+
+  tags = var.tags
 }
 
-# 3. GuardDuty, Security Hub, Inspector and Access Analyzer delegated to the
-#    security account. Repeat per region.
+# 3. GuardDuty, Security Hub, Inspector, Access Analyzer and (optionally)
+#    AWS Config, delegated to the security account. GuardDuty, Security Hub
+#    and Config cover every region in security_regions. Stage 2.
 module "security" {
   source = "../../modules/security"
+  count  = local.stage_two ? 1 : 0
   providers = {
     aws            = aws.security
     aws.management = aws.management
   }
 
+  regions = var.security_regions
+
+  enable_config               = var.enable_config
+  config_delivery_bucket_name = try(module.logging[0].bucket_name, null)
+  config_kms_key_arn          = try(module.logging[0].kms_key_arn, null)
+  config_target_ids           = [module.dojo.root_id]
+
   tags = var.tags
 }
 
 # 4. IAM Identity Center permission sets and assignments (management account).
+#    Assignment keys are static labels, so account IDs may come from
+#    module.dojo.account_ids in the same run. Stage 2.
 module "identity" {
   source    = "../../modules/identity"
+  count     = local.stage_two ? 1 : 0
   providers = { aws = aws.management }
+
+  # Identity Center has one home region. Set this when it is not var.region.
+  identity_center_region = var.identity_center_region
 
   permission_sets = {
     Admin = {
@@ -104,16 +157,18 @@ module "identity" {
     auditors        = { description = "Read-only auditors." }
   }
 
-  account_assignments = [
-    { permission_set = "Admin", group = "platform-admins", account_id = var.security_account_id },
-    { permission_set = "ReadOnly", group = "auditors", account_id = var.log_archive_account_id },
-  ]
+  account_assignments = {
+    security-admins = { permission_set = "Admin", group = "platform-admins", account_id = var.security_account_id }
+    log-auditors    = { permission_set = "ReadOnly", group = "auditors", account_id = var.log_archive_account_id }
+  }
 
   tags = var.tags
 }
 
 # 5. Secure defaults in a member account. Repeat per account (and region).
+#    Stage 2.
 module "baseline_security" {
   source    = "../../modules/account-baseline"
+  count     = local.stage_two ? 1 : 0
   providers = { aws = aws.security }
 }

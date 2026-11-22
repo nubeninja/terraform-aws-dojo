@@ -11,9 +11,19 @@ variable "feature_set" {
 }
 
 variable "aws_service_access_principals" {
-  description = "AWS service principals to enable trusted access for. Only used when create_organization is true."
+  description = "AWS service principals to enable trusted access for. Applied both when the module creates the organization and when it adopts an existing one. The default covers every service the landing zone submodules use (CloudTrail, Config, CloudFormation StackSets, GuardDuty, Security Hub, Inspector, Access Analyzer, IAM Identity Center). Set [] to manage trusted access outside this module."
   type        = list(string)
-  default     = []
+  default = [
+    "access-analyzer.amazonaws.com",
+    "cloudtrail.amazonaws.com",
+    "config.amazonaws.com",
+    "guardduty.amazonaws.com",
+    "inspector2.amazonaws.com",
+    "member.org.stacksets.cloudformation.amazonaws.com",
+    "securityhub.amazonaws.com",
+    "sso.amazonaws.com",
+  ]
+  nullable = false
 }
 
 variable "enabled_policy_types" {

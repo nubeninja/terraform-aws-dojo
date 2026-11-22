@@ -6,8 +6,20 @@
 # Prerequisite: IAM Identity Center is enabled for the organization (a
 # one-time step in the console; there is no API to enable the organization
 # instance).
+#
+# Identity Center lives in one region. Set identity_center_region when the
+# provider's region is not that region.
 
-data "aws_ssoadmin_instances" "this" {}
+data "aws_ssoadmin_instances" "this" {
+  region = var.identity_center_region
+
+  lifecycle {
+    postcondition {
+      condition     = length(self.arns) > 0
+      error_message = "No IAM Identity Center instance found in this region. Enable Identity Center for the organization, and set identity_center_region (or the provider region) to the region where it is enabled."
+    }
+  }
+}
 
 locals {
   instance_arn      = tolist(data.aws_ssoadmin_instances.this.arns)[0]
@@ -20,22 +32,19 @@ locals {
   ]...)
 
   existing_group_names = toset([
-    for a in var.account_assignments : a.group if !contains(keys(var.groups), a.group)
+    for a in values(var.account_assignments) : a.group if !contains(keys(var.groups), a.group)
   ])
 
   group_ids = merge(
     { for name, g in data.aws_identitystore_group.existing : name => g.group_id },
     { for name, g in aws_identitystore_group.this : name => g.group_id },
   )
-
-  assignments = {
-    for a in var.account_assignments : "${a.permission_set}/${a.group}/${a.account_id}" => a
-  }
 }
 
 resource "aws_ssoadmin_permission_set" "this" {
   for_each = var.permission_sets
 
+  region           = var.identity_center_region
   instance_arn     = local.instance_arn
   name             = each.key
   description      = each.value.description
@@ -47,6 +56,7 @@ resource "aws_ssoadmin_permission_set" "this" {
 resource "aws_ssoadmin_managed_policy_attachment" "this" {
   for_each = local.managed_policy_attachments
 
+  region             = var.identity_center_region
   instance_arn       = local.instance_arn
   permission_set_arn = aws_ssoadmin_permission_set.this[each.value.permission_set].arn
   managed_policy_arn = each.value.arn
@@ -55,6 +65,7 @@ resource "aws_ssoadmin_managed_policy_attachment" "this" {
 resource "aws_ssoadmin_permission_set_inline_policy" "this" {
   for_each = { for k, v in var.permission_sets : k => v if v.inline_policy != null }
 
+  region             = var.identity_center_region
   instance_arn       = local.instance_arn
   permission_set_arn = aws_ssoadmin_permission_set.this[each.key].arn
   inline_policy      = each.value.inline_policy
@@ -63,6 +74,7 @@ resource "aws_ssoadmin_permission_set_inline_policy" "this" {
 resource "aws_identitystore_group" "this" {
   for_each = var.groups
 
+  region            = var.identity_center_region
   identity_store_id = local.identity_store_id
   display_name      = each.key
   description       = each.value.description
@@ -71,6 +83,7 @@ resource "aws_identitystore_group" "this" {
 data "aws_identitystore_group" "existing" {
   for_each = local.existing_group_names
 
+  region            = var.identity_center_region
   identity_store_id = local.identity_store_id
 
   alternate_identifier {
@@ -82,8 +95,9 @@ data "aws_identitystore_group" "existing" {
 }
 
 resource "aws_ssoadmin_account_assignment" "this" {
-  for_each = local.assignments
+  for_each = var.account_assignments
 
+  region             = var.identity_center_region
   instance_arn       = local.instance_arn
   permission_set_arn = try(aws_ssoadmin_permission_set.this[each.value.permission_set].arn, null)
   principal_type     = "GROUP"
