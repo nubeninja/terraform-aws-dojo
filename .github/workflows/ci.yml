@@ -35,6 +35,26 @@ jobs:
         run: |
           tflint --init
           tflint --recursive
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: install terraform-docs
+        env:
+          TERRAFORM_DOCS_VERSION: v0.20.0
+        run: |
+          base="https://github.com/terraform-docs/terraform-docs/releases/download/${TERRAFORM_DOCS_VERSION}"
+          archive="terraform-docs-${TERRAFORM_DOCS_VERSION}-linux-amd64.tar.gz"
+          curl -sSfLO "${base}/${archive}"
+          curl -sSfL "${base}/terraform-docs-${TERRAFORM_DOCS_VERSION}.sha256sum" | grep " ${archive}\$" | sha256sum -c -
+          tar -xzf "${archive}" terraform-docs
+          sudo mv terraform-docs /usr/local/bin/
+      - name: generate docs and fail on drift
+        run: |
+          for d in $(find . -name main.tf -not -path '*/.terraform/*' -exec dirname {} \;); do
+            terraform-docs --config .terraform-docs.yml "$d"
+          done
+          git diff --exit-code || { echo "::error::Generated docs are out of date. Run terraform-docs (see README, Documentation) and commit."; exit 1; }
   security:
     runs-on: ubuntu-latest
     steps:
