@@ -32,7 +32,7 @@ module "dojo" {
     exempt_principal_arns = ["arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_Admin_*"]
   }
 
-  # Start with a test OU. Move to "root" once you trust the result.
+  # Nothing is attached until you set a target. Start with a sandbox OU.
   guardrail_targets = ["sandbox"]
 }
 ```
@@ -94,6 +94,7 @@ Every module requires AWS provider 6.39 or later (`aws_organizations_aws_service
 ## Limitations to know
 
 - SCPs **never apply to the management account**. Keep it empty of workloads.
+- `guardrail_targets` is empty by default. Nothing is attached until you name a target, and the plan warns when guardrails are enabled without one. Start with a sandbox OU before you add more OUs or `"root"`.
 - The SCP policy type must be enabled on the root. With `create_organization = false` the module does not enable it for you. It does enable trusted access (`aws_service_access_principals`).
 - A target can hold at most five SCPs (the default `FullAWSAccess` counts as one).
 - `close_on_deletion` defaults to `false`: destroying an account resource removes it from state and the organization flow, it does not close the AWS account.
@@ -161,7 +162,7 @@ Try it against a test organization with [`examples/minimal`](examples/minimal). 
 | <a name="input_create_organization"></a> [create\_organization](#input\_create\_organization) | Create the AWS Organization. Leave false to adopt an existing organization (the default). When false, the SCP policy type must already be enabled on the organization root. | `bool` | `false` | no |
 | <a name="input_enabled_policy_types"></a> [enabled\_policy\_types](#input\_enabled\_policy\_types) | Organization policy types to enable on the root. Only used when create\_organization is true. | `list(string)` | ```[ "SERVICE_CONTROL_POLICY" ]``` | no |
 | <a name="input_feature_set"></a> [feature\_set](#input\_feature\_set) | Organization feature set. Only used when create\_organization is true. SCPs require ALL. | `string` | `"ALL"` | no |
-| <a name="input_guardrail_targets"></a> [guardrail\_targets](#input\_guardrail\_targets) | Where to attach the guardrails: "root" for the organization root and/or keys of organizational\_units. Start with a test OU, not the root. | `list(string)` | ```[ "root" ]``` | no |
+| <a name="input_guardrail_targets"></a> [guardrail\_targets](#input\_guardrail\_targets) | Where to attach the guardrails: keys of organizational\_units, and/or "root" for the organization root. Empty by default, so nothing is attached until you choose a target. Start with a sandbox OU, not the root. With guardrails enabled and no target, no SCPs are created and the plan shows a warning. | `list(string)` | `[]` | no |
 | <a name="input_guardrails"></a> [guardrails](#input\_guardrails) | SCP guardrail settings. Every guardrail is on by default; set a flag to false to opt out. allowed\_regions = [] disables the region restriction. | ```object({ enabled = optional(bool, true) name_prefix = optional(string, "dojo") deny_leave_organization = optional(bool, true) deny_root_user = optional(bool, true) deny_disable_security_services = optional(bool, true) deny_disable_s3_public_access_block = optional(bool, true) require_imdsv2 = optional(bool, true) deny_iam_users = optional(bool, true) allowed_regions = optional(list(string), []) region_restriction_exempt_actions = optional(list(string)) exempt_principal_arns = optional(list(string), []) })``` | `{}` | no |
 | <a name="input_organizational_units"></a> [organizational\_units](#input\_organizational\_units) | Organizational units keyed by name. Set parent to the key of a top-level OU for a child OU (two levels supported). The key "root" is reserved. | ```map(object({ parent = optional(string) tags = optional(map(string), {}) }))``` | `{}` | no |
 | <a name="input_tags"></a> [tags](#input\_tags) | Tags applied to every taggable resource. | `map(string)` | `{}` | no |

@@ -19,8 +19,18 @@ output "guardduty_detector_ids" {
 }
 
 output "securityhub_standards_arns" {
-  description = "ARNs of the Security Hub standards the security account is subscribed to, across all regions."
-  value       = sort([for s in aws_securityhub_standards_subscription.this : s.standards_arn])
+  description = "ARNs of the Security Hub standards the security account is subscribed to, across all regions. Under central enrolment, the standards in the configuration policy (home region ARNs)."
+  value       = var.enable_central_enrollment && var.enable_securityhub ? sort(local.securityhub_policy_standard_arns) : sort([for s in aws_securityhub_standards_subscription.this : s.standards_arn])
+}
+
+output "securityhub_configuration_policy_id" {
+  description = "ID of the Security Hub central configuration policy, or null when enable_central_enrollment is false."
+  value       = try(aws_securityhub_configuration_policy.this[0].id, null)
+}
+
+output "inspector_member_account_ids" {
+  description = "Member accounts associated with the Inspector delegated administrator by central enrolment."
+  value       = sort(tolist(local.inspector_member_account_ids))
 }
 
 output "access_analyzer_arn" {
@@ -42,4 +52,9 @@ output "enabled_services" {
     var.enable_access_analyzer ? "access-analyzer" : "",
     var.enable_config ? "config" : "",
   ])
+}
+
+output "central_enrollment" {
+  description = "Whether every existing account is enrolled (enable_central_enrollment)."
+  value       = var.enable_central_enrollment
 }

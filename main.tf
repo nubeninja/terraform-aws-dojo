@@ -17,9 +17,19 @@ locals {
   }
 }
 
+# Guardrails attach only where guardrail_targets says. The default is empty,
+# so a plan with no target creates no SCPs instead of attaching them to the
+# organization root.
+check "guardrail_targets" {
+  assert {
+    condition     = !var.guardrails.enabled || length(var.guardrail_targets) > 0
+    error_message = "guardrails.enabled is true but guardrail_targets is empty, so no SCPs are created. Set guardrail_targets to a sandbox OU key first, for example [\"sandbox\"]."
+  }
+}
+
 module "guardrails" {
   source = "./modules/guardrails"
-  count  = var.guardrails.enabled ? 1 : 0
+  count  = var.guardrails.enabled && length(var.guardrail_targets) > 0 ? 1 : 0
 
   targets                             = local.guardrail_targets
   name_prefix                         = var.guardrails.name_prefix

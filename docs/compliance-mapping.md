@@ -19,6 +19,7 @@ Verify every reference against the version of the standard you are assessed agai
 | `security`: Security Hub | Posture management | n/a (enables the standards) | | draft |
 | `security`: AWS Config (`enable_config`) | Resource configuration history, input for Security Hub controls | Config.1 (AWS Config should be enabled) | NIST 800-53: CM-8 (to confirm) | draft, verify |
 | `security`: multi-region GuardDuty and Security Hub (`regions`) | Detection in every used region | GuardDuty.1 | | draft, verify |
+| `security`: central enrolment (`enable_central_enrollment`) | Detective controls in every existing account, not only new ones | GuardDuty.1, SecurityHub.1 (Security Hub should be enabled) | NIST 800-53: SI-4, CA-7 (to confirm) | draft, verify |
 | `security`: Access Analyzer | External access findings | IAM.28 (external access analyzer enabled) | | draft, verify |
 | `security`: Inspector | Vulnerability scanning | Inspector.1 to Inspector.4 | NIST 800-53: RA-5 (to confirm) | draft, verify |
 | `identity` | Centralised, short-lived access | n/a | NIST 800-53: AC-2, IA-2 (to confirm) | draft |
