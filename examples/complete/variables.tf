@@ -38,6 +38,12 @@ variable "security_regions" {
   default     = ["eu-west-1", "eu-central-1", "us-east-1"]
 }
 
+variable "enable_central_enrollment" {
+  description = "Enrol every existing account in GuardDuty, Security Hub (central configuration) and Inspector, not only accounts that join later."
+  type        = bool
+  default     = false
+}
+
 variable "enable_config" {
   description = "Turn on AWS Config in every account and region in security_regions, delivering to the log archive."
   type        = bool

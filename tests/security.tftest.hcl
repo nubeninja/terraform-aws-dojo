@@ -20,6 +20,18 @@ mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "111111111111" }
   }
+
+  # Read only by central enrolment. 333333333333 is the security account.
+  mock_data "aws_organizations_organization" {
+    defaults = {
+      roots = [{ id = "r-abcd", arn = "arn:aws:organizations::111111111111:root/o-exampleorg/r-abcd", name = "Root", policy_types = [] }]
+      non_master_accounts = [
+        { id = "333333333333", arn = "arn:aws:organizations::111111111111:account/o-exampleorg/333333333333", email = "security@example.com", name = "security", status = "ACTIVE", state = "ACTIVE", joined_method = "CREATED", joined_timestamp = "2026-01-01T00:00:00Z" },
+        { id = "444444444444", arn = "arn:aws:organizations::111111111111:account/o-exampleorg/444444444444", email = "workload@example.com", name = "workload", status = "ACTIVE", state = "ACTIVE", joined_method = "INVITED", joined_timestamp = "2026-01-01T00:00:00Z" },
+        { id = "555555555555", arn = "arn:aws:organizations::111111111111:account/o-exampleorg/555555555555", email = "closed@example.com", name = "closed", status = "SUSPENDED", state = "SUSPENDED", joined_method = "CREATED", joined_timestamp = "2026-01-01T00:00:00Z" },
+      ]
+    }
+  }
 }
 
 run "defaults_delegate_every_service" {
@@ -60,6 +72,11 @@ run "defaults_delegate_every_service" {
   }
 
   assert {
+    condition     = aws_iam_service_linked_role.access_analyzer[0].aws_service_name == "access-analyzer.amazonaws.com"
+    error_message = "The Access Analyzer service-linked role should be created through the provider, not a shell command."
+  }
+
+  assert {
     condition     = length(aws_securityhub_finding_aggregator.this) == 0
     error_message = "A single region needs no finding aggregator."
   }
@@ -67,6 +84,15 @@ run "defaults_delegate_every_service" {
   assert {
     condition     = length(aws_config_configuration_aggregator.organization) == 0 && length(aws_cloudformation_stack_set.config) == 0
     error_message = "AWS Config should be off by default."
+  }
+  assert {
+    condition     = aws_guardduty_organization_configuration.this["eu-west-1"].auto_enable_organization_members == "NEW" && length(aws_securityhub_configuration_policy.this) == 0 && length(aws_inspector2_member_association.this) == 0
+    error_message = "Without enable_central_enrollment only accounts that join later are enrolled."
+  }
+
+  assert {
+    condition     = aws_securityhub_organization_configuration.this["eu-west-1"].organization_configuration[0].configuration_type == "LOCAL"
+    error_message = "Security Hub should stay in local configuration by default."
   }
 }
 
@@ -250,4 +276,101 @@ run "config_requires_bucket" {
   }
 
   expect_failures = [aws_organizations_delegated_administrator.config]
+}
+
+run "central_enrollment_covers_existing_accounts" {
+  command = plan
+
+  module {
+    source = "./modules/security"
+  }
+
+  providers = {
+    aws            = aws
+    aws.management = aws.management
+  }
+
+  variables {
+    regions                   = ["eu-west-1", "us-east-1"]
+    enable_central_enrollment = true
+  }
+
+  assert {
+    condition     = alltrue([for r in ["eu-west-1", "us-east-1"] : aws_guardduty_organization_configuration.this[r].auto_enable_organization_members == "ALL"])
+    error_message = "GuardDuty should enrol ALL accounts in every region."
+  }
+
+  assert {
+    condition     = length(aws_securityhub_organization_configuration.this) == 1 && aws_securityhub_organization_configuration.this["eu-west-1"].organization_configuration[0].configuration_type == "CENTRAL" && !aws_securityhub_organization_configuration.this["eu-west-1"].auto_enable
+    error_message = "Security Hub should use central configuration, set in the home region only."
+  }
+
+  assert {
+    condition     = aws_securityhub_configuration_policy.this[0].configuration_policy[0].service_enabled && contains(aws_securityhub_configuration_policy.this[0].configuration_policy[0].enabled_standard_arns, "arn:aws:securityhub:eu-west-1::standards/aws-foundational-security-best-practices/v/1.0.0")
+    error_message = "The configuration policy should enable Security Hub and FSBP."
+  }
+
+  assert {
+    condition     = aws_securityhub_configuration_policy_association.root[0].target_id == "r-abcd"
+    error_message = "The configuration policy should be associated with the organization root."
+  }
+
+  assert {
+    condition     = length(aws_securityhub_finding_aggregator.this) == 1 && length(aws_securityhub_standards_subscription.this) == 0 && length(aws_securityhub_account.management) == 0
+    error_message = "Central configuration needs the aggregator and replaces per-account standards subscriptions."
+  }
+
+  assert {
+    condition     = output.inspector_member_account_ids == tolist(["444444444444"])
+    error_message = "Inspector should associate active members only, not the security account or suspended accounts."
+  }
+
+  assert {
+    condition     = contains(aws_inspector2_enabler.security[0].account_ids, "444444444444") && contains(aws_inspector2_enabler.security[0].account_ids, "333333333333")
+    error_message = "Inspector should activate scanning for the security account and every associated member."
+  }
+}
+
+run "central_enrollment_single_region_sets_home_region" {
+  command = plan
+
+  module {
+    source = "./modules/security"
+  }
+
+  providers = {
+    aws            = aws
+    aws.management = aws.management
+  }
+
+  variables {
+    enable_central_enrollment = true
+  }
+
+  assert {
+    condition     = aws_securityhub_finding_aggregator.this[0].linking_mode == "NO_REGIONS"
+    error_message = "With one region, central configuration still needs a finding aggregator that links no regions."
+  }
+}
+
+run "existing_access_analyzer_role_is_not_created" {
+  command = plan
+
+  module {
+    source = "./modules/security"
+  }
+
+  providers = {
+    aws            = aws
+    aws.management = aws.management
+  }
+
+  variables {
+    create_access_analyzer_service_linked_role = false
+  }
+
+  assert {
+    condition     = length(aws_iam_service_linked_role.access_analyzer) == 0 && length(aws_accessanalyzer_analyzer.organization) == 1
+    error_message = "With an existing role the module should skip it and still create the analyzer."
+  }
 }

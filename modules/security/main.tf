@@ -16,6 +16,11 @@
 # and access-analyzer.amazonaws.com, plus config.amazonaws.com and
 # member.org.stacksets.cloudformation.amazonaws.com when enable_config is true.
 # The root module does this by default (aws_service_access_principals).
+#
+# Enrolment: by default the services auto-enable accounts that join the
+# organization later. enable_central_enrollment also enrols every existing
+# account (GuardDuty ALL, Security Hub central configuration, Inspector member
+# associations).
 
 data "aws_caller_identity" "security" {}
 data "aws_partition" "current" {}
@@ -42,15 +47,42 @@ locals {
   # administrator; the empty set keeps the other Config resources quiet.
   config_regions = var.enable_config && var.config_delivery_bucket_name != null ? local.regions : toset([])
 
-  securityhub_management_regions = var.enable_securityhub_in_management ? local.securityhub_regions : toset([])
+  central_enrollment = var.enable_central_enrollment
+
+  # Central configuration manages Security Hub in the home region only; the
+  # policy then applies to every linked region.
+  securityhub_central            = var.enable_securityhub && local.central_enrollment
+  securityhub_org_config_regions = local.securityhub_central ? toset([local.home_region]) : local.securityhub_regions
+
+  # Under central configuration the policy enables Security Hub and the
+  # standards in every account, including the management account.
+  securityhub_management_regions = var.enable_securityhub_in_management && !local.securityhub_central ? local.securityhub_regions : toset([])
   config_management_regions      = var.config_include_management_account ? local.config_regions : toset([])
 
-  securityhub_standards = {
+  securityhub_standards = local.securityhub_central ? {} : {
     for pair in setproduct(local.securityhub_regions, var.securityhub_standards) :
     "${pair[0]}/${pair[1]}" => { region = pair[0], standard = pair[1] }
   }
 
   securityhub_linked_regions = sort([for r in local.securityhub_regions : r if r != local.home_region])
+
+  securityhub_policy_standard_arns = [
+    for std in var.securityhub_standards : "arn:${local.partition}:securityhub:${local.home_region}::standards/${std}"
+  ]
+
+  # Inspector: every active member account except the security account itself
+  # (the delegated administrator) and the management account. Read at plan
+  # time from the organization; accounts that join later are auto-enabled.
+  inspector_member_account_ids = var.enable_inspector && local.central_enrollment ? toset([
+    for a in data.aws_organizations_organization.this[0].non_master_accounts :
+    a.id if a.id != local.security_account_id && a.state == "ACTIVE"
+  ]) : toset([])
+}
+
+# Organization root and accounts, for central enrolment only.
+data "aws_organizations_organization" "this" {
+  count    = local.central_enrollment ? 1 : 0
+  provider = aws.management
 }
 
 # ---------------------------------------------------------------------------
@@ -81,7 +113,7 @@ resource "aws_guardduty_organization_configuration" "this" {
 
   region                           = each.key
   detector_id                      = aws_guardduty_detector.security[each.key].id
-  auto_enable_organization_members = "ALL"
+  auto_enable_organization_members = local.central_enrollment ? "ALL" : "NEW"
 
   depends_on = [aws_guardduty_organization_admin_account.this]
 }
@@ -116,13 +148,48 @@ resource "aws_securityhub_organization_admin_account" "this" {
 }
 
 resource "aws_securityhub_organization_configuration" "this" {
-  for_each = local.securityhub_regions
+  for_each = local.securityhub_org_config_regions
 
-  region                = each.key
-  auto_enable           = true
-  auto_enable_standards = "DEFAULT"
+  region = each.key
+  # Central configuration replaces auto-enable with the configuration policy.
+  auto_enable           = !local.securityhub_central
+  auto_enable_standards = local.securityhub_central ? "NONE" : "DEFAULT"
 
-  depends_on = [aws_securityhub_organization_admin_account.this]
+  organization_configuration {
+    configuration_type = local.securityhub_central ? "CENTRAL" : "LOCAL"
+  }
+
+  # Central configuration needs the home region set by a finding aggregator.
+  depends_on = [aws_securityhub_organization_admin_account.this, aws_securityhub_finding_aggregator.this]
+}
+
+# Central configuration: one policy, associated with the organization root, so
+# every existing and future account gets Security Hub and the standards in
+# every linked region.
+resource "aws_securityhub_configuration_policy" "this" {
+  count = local.securityhub_central ? 1 : 0
+
+  name        = var.securityhub_configuration_policy_name
+  description = "Security Hub and standards for every account (terraform-aws-dojo)."
+
+  configuration_policy {
+    service_enabled       = true
+    enabled_standard_arns = local.securityhub_policy_standard_arns
+
+    security_controls_configuration {
+      # All controls on, including controls AWS adds later.
+      disabled_control_identifiers = []
+    }
+  }
+
+  depends_on = [aws_securityhub_organization_configuration.this]
+}
+
+resource "aws_securityhub_configuration_policy_association" "root" {
+  count = local.securityhub_central ? 1 : 0
+
+  target_id = data.aws_organizations_organization.this[0].roots[0].id
+  policy_id = aws_securityhub_configuration_policy.this[0].id
 }
 
 resource "aws_securityhub_standards_subscription" "this" {
@@ -134,12 +201,14 @@ resource "aws_securityhub_standards_subscription" "this" {
   depends_on = [aws_securityhub_account.security]
 }
 
-# Brings findings from the other regions into the home region.
+# Brings findings from the other regions into the home region. Central
+# configuration always needs it, since it sets the home region; with a single
+# region it links no other region.
 resource "aws_securityhub_finding_aggregator" "this" {
-  count = var.enable_securityhub && var.enable_securityhub_finding_aggregator && length(local.securityhub_linked_regions) > 0 ? 1 : 0
+  count = local.securityhub_central || (var.enable_securityhub && var.enable_securityhub_finding_aggregator && length(local.securityhub_linked_regions) > 0) ? 1 : 0
 
-  linking_mode      = "SPECIFIED_REGIONS"
-  specified_regions = local.securityhub_linked_regions
+  linking_mode      = length(local.securityhub_linked_regions) > 0 ? "SPECIFIED_REGIONS" : "NO_REGIONS"
+  specified_regions = length(local.securityhub_linked_regions) > 0 ? local.securityhub_linked_regions : null
 
   depends_on = [aws_securityhub_account.security]
 }
@@ -155,13 +224,23 @@ resource "aws_inspector2_delegated_admin_account" "this" {
   account_id = local.security_account_id
 }
 
+# Central enrolment: associate every existing member account with the
+# delegated administrator, then activate scanning for it below.
+resource "aws_inspector2_member_association" "this" {
+  for_each = local.inspector_member_account_ids
+
+  account_id = each.key
+
+  depends_on = [aws_inspector2_delegated_admin_account.this]
+}
+
 resource "aws_inspector2_enabler" "security" {
   count = var.enable_inspector ? 1 : 0
 
-  account_ids    = [local.security_account_id]
+  account_ids    = sort(concat([local.security_account_id], keys(aws_inspector2_member_association.this)))
   resource_types = var.inspector_resource_types
 
-  depends_on = [aws_inspector2_delegated_admin_account.this]
+  depends_on = [aws_inspector2_delegated_admin_account.this, aws_inspector2_member_association.this]
 }
 
 resource "aws_inspector2_organization_configuration" "this" {
@@ -181,12 +260,34 @@ resource "aws_inspector2_organization_configuration" "this" {
 # IAM Access Analyzer (home region)
 # ---------------------------------------------------------------------------
 
+# An organization analyzer needs the Access Analyzer service-linked role in the
+# management account; without it CreateAnalyzer fails with ConflictException
+# "Service Linked Role is not in the organizational management account".
+#
+# Created through the management provider the caller passes in, so it needs no
+# AWS CLI or shell and works the same on HCP Terraform and Windows. The role is
+# shared: if it already exists (created by the console or another tool), import
+# it or set create_access_analyzer_service_linked_role = false, because
+# creating it again fails with "has been taken in this account".
+resource "aws_iam_service_linked_role" "access_analyzer" {
+  count    = var.enable_access_analyzer && var.create_access_analyzer_service_linked_role ? 1 : 0
+  provider = aws.management
+
+  aws_service_name = "access-analyzer.amazonaws.com"
+  description      = "Used by the IAM Access Analyzer organization analyzer (terraform-aws-dojo)."
+  tags             = var.tags
+}
+
 resource "aws_organizations_delegated_administrator" "access_analyzer" {
   count    = var.enable_access_analyzer ? 1 : 0
   provider = aws.management
 
   account_id        = local.security_account_id
   service_principal = "access-analyzer.amazonaws.com"
+
+  # Access Analyzer checks for the service-linked role when the delegation is
+  # registered, so the role must exist first.
+  depends_on = [aws_iam_service_linked_role.access_analyzer]
 }
 
 resource "aws_accessanalyzer_analyzer" "organization" {

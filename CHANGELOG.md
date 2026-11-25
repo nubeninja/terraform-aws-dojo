@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Phase 1 (safe defaults, enrolment, Access Analyzer)
+- **Breaking:** root `guardrail_targets` defaults to `[]` instead of `["root"]`. With no target, no SCPs are created and a `check` warns in the plan. Set `guardrail_targets = ["sandbox"]` (or another OU key) to attach.
+- `security`: `enable_central_enrollment` (off by default) enrols every existing account: GuardDuty `ALL`, Security Hub central configuration (a configuration policy associated with the organization root) and Inspector member associations. **Breaking:** with it off, GuardDuty now auto-enables `NEW` accounts only (was `ALL`), so enrolling existing accounts is an explicit, paid choice.
+- `security`: the Access Analyzer service-linked role is now an `aws_iam_service_linked_role` on the `aws.management` provider, replacing the unreleased `local-exec` AWS CLI call. No AWS CLI or bash needed (HCP Terraform, Windows). New `create_access_analyzer_service_linked_role` (default `true`); set it `false` or import the role when it already exists.
+
 ### Fixes from the first real-organization test
 - **Breaking:** `identity` `account_assignments` is now a map keyed by a static label. Account IDs computed in the same run (for example `module.dojo.account_ids`) no longer fail with "Invalid for_each argument".
 - **Breaking:** every module requires AWS provider `>= 6.39`. The root module said `>= 5.0` while `logging` and `security` needed 6.x.

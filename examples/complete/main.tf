@@ -121,6 +121,8 @@ module "security" {
 
   regions = var.security_regions
 
+  enable_central_enrollment = var.enable_central_enrollment
+
   enable_config               = var.enable_config
   config_delivery_bucket_name = try(module.logging[0].bucket_name, null)
   config_kms_key_arn          = try(module.logging[0].kms_key_arn, null)

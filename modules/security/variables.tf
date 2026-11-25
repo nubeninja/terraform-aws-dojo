@@ -5,6 +5,19 @@ variable "regions" {
   nullable    = false
 }
 
+variable "enable_central_enrollment" {
+  description = "Enrol every existing account in the organization, not only accounts that join later. GuardDuty auto-enables ALL members, Security Hub switches to central configuration (a configuration policy associated with the organization root, managed from the security account in the home region), and Inspector associates and activates every active member account. Off by default because it turns on paid services in every account."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "securityhub_configuration_policy_name" {
+  description = "Name of the Security Hub central configuration policy. Only used when enable_central_enrollment is true."
+  type        = string
+  default     = "dojo"
+}
+
 variable "enable_guardduty" {
   description = "Delegate GuardDuty to the security account and auto-enable it for every account in the organization."
   type        = bool
@@ -70,6 +83,13 @@ variable "enable_access_analyzer" {
   description = "Delegate IAM Access Analyzer to the security account and create an organization analyzer."
   type        = bool
   default     = true
+}
+
+variable "create_access_analyzer_service_linked_role" {
+  description = "Create the IAM Access Analyzer service-linked role in the management account, which the organization analyzer needs. Set false when the role already exists and you do not want to import it (module.<name>.aws_iam_service_linked_role.access_analyzer[0])."
+  type        = bool
+  default     = true
+  nullable    = false
 }
 
 variable "access_analyzer_name" {

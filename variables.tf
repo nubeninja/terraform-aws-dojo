@@ -79,9 +79,10 @@ variable "guardrails" {
 }
 
 variable "guardrail_targets" {
-  description = "Where to attach the guardrails: \"root\" for the organization root and/or keys of organizational_units. Start with a test OU, not the root."
+  description = "Where to attach the guardrails: keys of organizational_units, and/or \"root\" for the organization root. Empty by default, so nothing is attached until you choose a target. Start with a sandbox OU, not the root. With guardrails enabled and no target, no SCPs are created and the plan shows a warning."
   type        = list(string)
-  default     = ["root"]
+  default     = []
+  nullable    = false
 }
 
 variable "tags" {
