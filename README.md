@@ -123,6 +123,8 @@ for d in $(find . -name main.tf -not -path '*/.terraform/*' -exec dirname {} \;)
 done
 ```
 
+Architecture and flow diagrams (Draw.io with official AWS shapes, plus Mermaid) are in [`docs/diagrams`](docs/diagrams). They show what the code builds and are refreshed by the `diagram-architect` Claude Code subagent.
+
 ## Develop locally
 
 ```bash
